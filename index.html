@@ -1,0 +1,548 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Chand vs Fareeza: Ultimate Run</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap');
+
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            background-color: #020005;
+            font-family: 'Press Start 2P', cursive;
+            touch-action: none;
+            user-select: none;
+        }
+
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+
+        /* --- UI LAYOUT --- */
+        #ui-layer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            z-index: 10;
+        }
+
+        #score-box {
+            text-align: right;
+            padding: 20px;
+            color: #fff;
+            text-shadow: 3px 3px 0px #000;
+        }
+        .label { font-size: 12px; color: #ff00de; letter-spacing: 2px; font-weight: bold;}
+        .points { font-size: 28px; color: #00e5ff; -webkit-text-stroke: 1px black; }
+
+        /* --- MENUS --- */
+        .popup {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(20, 20, 40, 0.98);
+            border: 4px solid #00e5ff;
+            box-shadow: 0 0 40px rgba(0, 229, 255, 0.4);
+            padding: 40px;
+            text-align: center;
+            border-radius: 12px;
+            pointer-events: auto;
+            min-width: 320px;
+        }
+
+        h1 {
+            color: #fff;
+            font-size: 32px;
+            margin-bottom: 15px;
+            text-shadow: 4px 4px 0 #ff00de;
+            line-height: 1.4;
+        }
+
+        p { color: #ddd; font-size: 12px; margin-bottom: 30px; line-height: 1.8; text-transform: uppercase; font-weight: bold; }
+
+        /* NEON BUTTON */
+        button {
+            background: #00e5ff;
+            color: #000;
+            border: none;
+            padding: 18px 35px;
+            font-size: 16px;
+            font-family: 'Press Start 2P', cursive;
+            cursor: pointer;
+            box-shadow: 0 6px 0 #008aa3;
+            transition: transform 0.1s;
+            text-transform: uppercase;
+            border-radius: 4px;
+        }
+        button:active {
+            transform: translateY(6px);
+            box-shadow: none;
+        }
+
+        .hidden { display: none !important; }
+
+        /* --- ORIENTATION WARNING --- */
+        #rotate-msg {
+            display: none;
+            position: fixed;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: #111;
+            z-index: 100;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            color: #00e5ff;
+            text-align: center;
+        }
+
+        @media screen and (orientation: portrait) {
+            #rotate-msg { display: flex; }
+        }
+    </style>
+</head>
+<body>
+
+    <canvas id="gameCanvas"></canvas>
+
+    <div id="rotate-msg">
+        <div style="font-size: 60px; margin-bottom: 20px;">🔄</div>
+        <p style="font-size: 16px; line-height: 1.5;">PLEASE ROTATE PHONE<br>TO LANDSCAPE</p>
+    </div>
+
+    <div id="ui-layer">
+        <div id="score-box">
+            <div><span class="label">SCORE</span> <span class="points" id="current-score">0</span></div>
+            <div style="margin-top:10px;"><span class="label">BEST</span> <span class="points" id="high-score">0</span></div>
+        </div>
+
+        <div id="start-screen" class="popup">
+            <h1>ULTIMATE RUN</h1>
+            <p>CHAND VS FAREEZA<br>FOLLOW HER LEAD!<br><br>TAP SCREEN TO JUMP</p>
+            <button id="start-btn">PLAY NOW</button>
+        </div>
+
+        <div id="game-over-screen" class="popup hidden">
+            <h1 style="color:#ff0055; text-shadow: 3px 3px 0 #fff;">WIPEOUT!</h1>
+            <p id="final-msg">SCORE: 0</p>
+            <button id="restart-btn">TRY AGAIN</button>
+        </div>
+    </div>
+
+<script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+
+    // UI Refs
+    const startScreen = document.getElementById('start-screen');
+    const gameOverScreen = document.getElementById('game-over-screen');
+    const scoreEl = document.getElementById('current-score');
+    const highScoreEl = document.getElementById('high-score');
+    const finalMsg = document.getElementById('final-msg');
+
+    // Audio
+    let audioCtx = null;
+
+    // Game State
+    let isPlaying = false;
+    let frames = 0;
+    let score = 0;
+    let highScore = 0;
+    let gameSpeed = 9; // Slightly faster start
+    let groundY = 0;
+
+    // Visual Assets
+    let sunY = 0;
+    let groundPattern = null;
+    let roadOffset = 0;
+
+    // --- ENTITIES (Bigger & Bolder) ---
+
+    const chand = {
+        x: 0, 
+        y: 0, 
+        w: 60, h: 70, // Increased Size
+        dy: 0, 
+        jumpForce: -16, 
+        doubleJumpForce: -13,
+        jumps: 0, 
+        emoji: "🕺",
+        name: "CHAND",
+        color: "#00e5ff"
+    };
+
+    const fareeza = {
+        x: 0, 
+        y: 0,
+        w: 60, h: 70, // Increased Size
+        dy: 0,
+        emoji: "🧚‍♀️",
+        name: "FAREEZA",
+        color: "#ff00de"
+    };
+
+    let obstacles = [];
+    let particles = [];
+
+    // --- INITIALIZATION ---
+
+    function init() {
+        createRoadTexture();
+        resize();
+        window.addEventListener('resize', resize);
+        window.addEventListener('orientationchange', () => setTimeout(resize, 200));
+    }
+
+    function createRoadTexture() {
+        // Generates a realistic asphalt texture off-screen
+        const c = document.createElement('canvas');
+        c.width = 200; c.height = 200;
+        const cx = c.getContext('2d');
+        
+        // Base Asphalt
+        cx.fillStyle = "#1a1a1e"; 
+        cx.fillRect(0, 0, 200, 200);
+        
+        // Noise
+        for(let i=0; i<800; i++) {
+            cx.fillStyle = Math.random() > 0.5 ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.2)";
+            cx.fillRect(Math.random()*200, Math.random()*200, 2, 2);
+        }
+        
+        // Cracks/Texture
+        cx.strokeStyle = "rgba(0,0,0,0.3)";
+        cx.lineWidth = 2;
+        cx.beginPath();
+        cx.moveTo(0, 50); cx.lineTo(50, 80); cx.lineTo(100, 40);
+        cx.stroke();
+
+        groundPattern = ctx.createPattern(c, 'repeat');
+    }
+
+    function resize() {
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+        groundY = canvas.height - 100; // More space for ground
+        sunY = canvas.height * 0.35;
+        
+        // Set Positions
+        chand.x = canvas.width * 0.15; 
+        fareeza.x = canvas.width * 0.55; // Fareeza leads significantly
+
+        if (!isPlaying) {
+            chand.y = groundY - chand.h;
+            fareeza.y = groundY - fareeza.h;
+        }
+    }
+
+    // --- INPUTS ---
+
+    function jump(e) {
+        if (e.target.tagName === 'BUTTON') return;
+        if (e.type === 'touchstart') e.preventDefault();
+        if (!isPlaying) return;
+
+        if (chand.jumps < 2) {
+            chand.dy = (chand.jumps === 0) ? chand.jumpForce : chand.doubleJumpForce;
+            chand.jumps++;
+            spawnParticles(chand.x + 30, chand.y + 70, 12, "#fff");
+            playSound(chand.jumps === 1 ? 350 : 650, 'square');
+        }
+    }
+
+    window.addEventListener('mousedown', jump);
+    window.addEventListener('touchstart', jump, {passive: false});
+    window.addEventListener('keydown', (e) => {
+        if(e.code === 'Space' || e.code === 'ArrowUp') jump(e);
+    });
+
+    function playSound(freq, type) {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start();
+        gain.gain.exponentialRampToValueAtTime(0.00001, audioCtx.currentTime + 0.15);
+        osc.stop(audioCtx.currentTime + 0.15);
+    }
+
+    // --- GAME LOGIC ---
+
+    function spawnParticles(x, y, count, color) {
+        for(let i=0; i<count; i++) {
+            particles.push({
+                x: x, y: y,
+                vx: (Math.random() - 0.5) * 6 - gameSpeed,
+                vy: (Math.random() - 1) * 6,
+                life: 1.0,
+                color: color
+            });
+        }
+    }
+
+    function update() {
+        const gravity = 0.85;
+        
+        // 1. Physics
+        [chand, fareeza].forEach(entity => {
+            entity.dy += gravity;
+            entity.y += entity.dy;
+            if(entity.y + entity.h > groundY) {
+                entity.y = groundY - entity.h;
+                entity.dy = 0;
+                if(entity === chand) entity.jumps = 0;
+            }
+        });
+
+        // 2. Fareeza AI
+        // She jumps if obstacle is within 200px of her
+        let danger = obstacles.find(o => o.x > fareeza.x && o.x < fareeza.x + 200);
+        if(danger && fareeza.y === groundY - fareeza.h) {
+            fareeza.dy = chand.jumpForce;
+            spawnParticles(fareeza.x + 30, fareeza.y + 70, 8, "#ff00de");
+        }
+
+        // 3. Spawn Obstacles
+        if(frames % Math.floor(Math.random() * 20 + (650/gameSpeed)) === 0) {
+            const type = Math.random();
+            // Bigger hitboxes for visibility
+            let obs = { x: canvas.width + 100, y: groundY - 55, w: 55, h: 55, emoji: "🚧", name: "" };
+            
+            if(type < 0.3) {
+                obs.emoji = "🥔"; obs.name = "ALOO"; obs.y = groundY - 50;
+            } else if(type < 0.6) {
+                obs.emoji = Math.random() > 0.5 ? "🧍" : "🏃"; 
+                obs.name = Math.random() > 0.5 ? "SHIV" : "AAYUSH";
+                obs.h = 75; obs.y = groundY - 75; // Taller
+            } else {
+                obs.emoji = "🦅"; obs.y = groundY - 150; // Higher flyer
+            }
+            obstacles.push(obs);
+        }
+
+        // 4. Move Obstacles & Collision
+        obstacles.forEach(o => {
+            o.x -= gameSpeed;
+            
+            // Forgiving Hitbox (Visuals are bigger than hitbox)
+            let p = 15; 
+            if (chand.x + p < o.x + o.w - p &&
+                chand.x + chand.w - p > o.x + p &&
+                chand.y + p < o.y + o.h - p &&
+                chand.y + chand.h - p > o.y + p) {
+                gameOver();
+            }
+        });
+        obstacles = obstacles.filter(o => o.x > -100);
+
+        // 5. World Movement
+        roadOffset = (roadOffset - gameSpeed) % 200;
+        
+        // Particles
+        particles.forEach(p => {
+            p.x += p.vx; p.y += p.vy; p.life -= 0.04;
+        });
+        particles = particles.filter(p => p.life > 0);
+
+        // Score
+        frames++;
+        if(frames % 10 === 0) score++;
+        if(frames % 600 === 0) gameSpeed += 0.5;
+        scoreEl.innerText = score;
+    }
+
+    // --- RENDER ENGINE ---
+
+    function drawEntity(entity) {
+        // Draw Shadow
+        ctx.fillStyle = "rgba(0,0,0,0.6)";
+        let shadowScale = 1 - (groundY - entity.y - entity.h)/300;
+        if(shadowScale < 0) shadowScale = 0;
+        ctx.beginPath();
+        ctx.ellipse(entity.x + entity.w/2, groundY + 10, (entity.w/2)*shadowScale, 6*shadowScale, 0, 0, Math.PI*2);
+        ctx.fill();
+
+        // Draw Character
+        ctx.save();
+        
+        // Animation Tilt
+        let tilt = 0;
+        if(entity.y < groundY - entity.h) tilt = -0.15; // Jumping tilt
+        else tilt = Math.sin(frames * 0.25) * 0.08; // Running bob
+        
+        ctx.translate(entity.x + entity.w/2, entity.y + entity.h/2);
+        ctx.rotate(tilt);
+
+        // Outline for Visibility (High Contrast)
+        ctx.font = "65px Arial"; // BIGGER FONT
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.lineWidth = 5;
+        ctx.strokeStyle = "white"; // White glow outline
+        ctx.lineJoin = "round";
+        ctx.strokeText(entity.emoji, 0, 5);
+        
+        // Actual Emoji
+        ctx.fillText(entity.emoji, 0, 5);
+        
+        // Star for Fareeza
+        if(entity.name === "FAREEZA") {
+            ctx.font = "30px Arial";
+            ctx.fillText("⭐", 35, 10 + Math.sin(frames*0.3)*5);
+        }
+        ctx.restore();
+
+        // Name Tag
+        ctx.font = "12px 'Press Start 2P'";
+        ctx.fillStyle = "white";
+        ctx.strokeStyle = "black";
+        ctx.lineWidth = 3;
+        ctx.strokeText(entity.name, entity.x + entity.w/2, entity.y - 20);
+        ctx.fillStyle = entity.color;
+        ctx.fillText(entity.name, entity.x + entity.w/2, entity.y - 20);
+    }
+
+    function draw() {
+        // 1. Sky
+        let grad = ctx.createLinearGradient(0, 0, 0, canvas.height);
+        grad.addColorStop(0, "#050010");
+        grad.addColorStop(0.5, "#200040");
+        grad.addColorStop(1, "#401050");
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        // 2. Sun
+        ctx.save();
+        ctx.shadowBlur = 50;
+        ctx.shadowColor = "#ff9900";
+        let sunGrad = ctx.createLinearGradient(0, sunY-150, 0, sunY+150);
+        sunGrad.addColorStop(0, "#ffe259");
+        sunGrad.addColorStop(1, "#ffa751");
+        ctx.fillStyle = sunGrad;
+        ctx.beginPath();
+        ctx.arc(canvas.width/2, sunY, 130, 0, Math.PI*2);
+        ctx.fill();
+        ctx.restore();
+
+        // 3. Realistic Ground (Road)
+        ctx.save();
+        ctx.translate(roadOffset, 0);
+        ctx.fillStyle = groundPattern;
+        // Draw wide enough to cover scroll
+        ctx.fillRect(-200, groundY, canvas.width + 400, canvas.height - groundY);
+        ctx.restore();
+
+        // Road Top Glow Line
+        ctx.shadowBlur = 15;
+        ctx.shadowColor = "#00e5ff";
+        ctx.strokeStyle = "#00e5ff";
+        ctx.lineWidth = 6;
+        ctx.beginPath();
+        ctx.moveTo(0, groundY);
+        ctx.lineTo(canvas.width, groundY);
+        ctx.stroke();
+        ctx.shadowBlur = 0;
+
+        // 4. Particles
+        particles.forEach(p => {
+            ctx.fillStyle = p.color;
+            ctx.globalAlpha = p.life;
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, 3, 0, Math.PI*2);
+            ctx.fill();
+        });
+        ctx.globalAlpha = 1.0;
+
+        // 5. Obstacles (With Visibility Boost)
+        obstacles.forEach(o => {
+            ctx.save();
+            // Shadow
+            ctx.fillStyle = "rgba(0,0,0,0.5)";
+            if(o.y > groundY - 80) { // Only shadow if near ground
+                ctx.beginPath();
+                ctx.ellipse(o.x + 30, groundY + 10, 25, 5, 0, 0, Math.PI*2);
+                ctx.fill();
+            }
+
+            // Outline & Draw
+            ctx.font = "60px Arial"; // BIGGER
+            ctx.lineWidth = 4;
+            ctx.strokeStyle = "white";
+            ctx.lineJoin = "round";
+            ctx.strokeText(o.emoji, o.x, o.y + 55);
+            ctx.fillText(o.emoji, o.x, o.y + 55);
+
+            // Name
+            if(o.name) {
+                ctx.font = "10px 'Press Start 2P'";
+                ctx.fillStyle = "#fff";
+                ctx.strokeStyle = "#000";
+                ctx.lineWidth = 3;
+                ctx.strokeText(o.name, o.x, o.y - 10);
+                ctx.fillText(o.name, o.x, o.y - 10);
+            }
+            ctx.restore();
+        });
+
+        // 6. Characters
+        drawEntity(fareeza);
+        drawEntity(chand);
+    }
+
+    function loop() {
+        if (!isPlaying) return;
+        update();
+        draw();
+        requestAnimationFrame(loop);
+    }
+
+    function startGame() {
+        if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+        startScreen.classList.add('hidden');
+        gameOverScreen.classList.add('hidden');
+        
+        obstacles = [];
+        particles = [];
+        score = 0;
+        frames = 0;
+        gameSpeed = 9;
+        isPlaying = true;
+        
+        resize();
+        loop();
+    }
+
+    function gameOver() {
+        isPlaying = false;
+        if(score > highScore) {
+            highScore = score;
+            highScoreEl.innerText = highScore;
+        }
+        finalMsg.innerText = `SCORE: ${score}`;
+        gameOverScreen.classList.remove('hidden');
+        playSound(100, 'sawtooth');
+    }
+
+    init();
+    setTimeout(draw, 100); // Initial render
+    
+    document.getElementById('start-btn').onclick = startGame;
+    document.getElementById('restart-btn').onclick = startGame;
+
+</script>
+</body>
+</html>
